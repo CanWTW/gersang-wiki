@@ -227,10 +227,6 @@ details.qline summary{color:var(--ink)}
 img.rot{display:block;margin:auto;image-rendering:auto}
 .mcl{display:flex;flex-direction:column;gap:3px}table.mt td,table.mt th{white-space:nowrap}table.mt td:has(.mcl){white-space:normal;min-width:180px}.mci{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.mci .ic{flex:none}table.mt td{vertical-align:top}
 .chip.cbm{display:inline-flex;align-items:center;gap:6px;padding-left:4px}.chip.cbm .ic{border-radius:50%}
-[id=mall-results] .mallgrid{display:grid;gap:8px}.mallrow{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(95px,.45fr) minmax(0,.9fr);gap:10px;align-items:center;margin:0}
-.malltitle,.mallgp,.mallvalue{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}.mallgp,.mallvalue{font-variant-numeric:tabular-nums}.mallvalue b{color:var(--accent)}
-.mallfilters{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px;align-items:end}.mallfilters input[type=search],.mallfilters select{min-height:44px}.mallfilters>label:last-child{grid-column:1/-1;min-height:44px;display:flex;align-items:center;gap:6px}
-@media(max-width:580px){.mallrow{grid-template-columns:minmax(0,1fr) auto;gap:7px}.mallrow>.mallvalue{grid-column:1/-1;border-top:1px solid var(--line);padding-top:6px}.mallfilters{grid-template-columns:1fr}.mallgp{text-align:right}}
 </style>
 </head>
 <body>
@@ -370,7 +366,7 @@ const NAVG=[
  ['裝備同強化',[['sets','套裝效果'],['ench','鬼道'],['upg','強化・進化'],['x-clothes','忠義服裝']]],
  ['製作同採集',[['craft','製作配方'],['pro','專業技能'],['x-g_herb','採藥地點'],['x-g_ore','採礦地點'],['x-pdec','技能分解']]],
  ['收集',[['stars','星宿系統'],['statue','幻獸・神獸石像'],['cinta','如意寶珠'],['rand','隨機能力'],['relic','遺物收集']]],
- ['交易同兌換',[['official-mall','官方商城・GP'],['trade','兌換・NPC 分解'],['black','黑市'],['x-ctrade','不可交易轉可交易'],['x-recycle','道具回收'],['x-texp','用經驗值換道具'],['attend','出席獎勵'],['x-event','活動']]],
+ ['交易同兌換',[['trade','兌換・NPC 分解'],['black','黑市'],['x-ctrade','不可交易轉可交易'],['x-recycle','道具回收'],['x-texp','用經驗值換道具'],['attend','出席獎勵'],['x-event','活動']]],
  ['商團',[['gskill','商團技能'],['x-grs','商團研究']]],
  ['計算工具',[['bonus','紅利計算'],['damage','傷害計算'],['mats','材料計算'],['team','我的隊伍'],['exp','經驗計算'],['farm','練功地點'],['gear','裝備搜尋'],['nation','轉國計算']]],
  ['管理',[['edit','編輯資料']]]];
@@ -518,7 +514,6 @@ function vDetail(id,t,e){
   if(t==='skills'){if(e.twin&&get(e.twin))b+=section('傭兵版本',rows([row(e.twin,'','怪物用嘅係同一招（或者強化版）')]));b+=skillDetail(id,e);}
   if(t==='items'){
     b+=itemInfo(e);
-    b+=shopItemPrice(id);
     b+=priceHist(id);
     if((e.shape||[]).some(x=>x[1].length))b+=section('外型強化能力',`<div class="tw"><table class="dt"><tr><th class="r">強化</th><th>能力</th></tr>${e.shape.map(([lv,st])=>`<tr><td class="r">+${lv}</td><td>${st.map(([k,v])=>`${esc(k)} +${v}`).join('、')||'–'}</td></tr>`).join('')}</table></div>`);
     {const ss=itemSets().get(id);if(ss)b+=`<section class="card"><h2>套裝效果</h2><div style="display:grid;gap:8px">${ss.map(st=>setCard(st,true,id)).join('')}</div></section>`;}
@@ -789,81 +784,14 @@ function vMats(){const id=ui.mid,n=Math.max(1,N(ui.mn)||1);let out='';
    <div class="grid2"><label class="f">數量<input type="number" id="mn" min="1" value="${esc(ui.mn||1)}"></label></div></section>
   ${out||'<p class="muted">未揀道具。</p>'}`;}
 
-/* ---------- Official Global Item Shop (GP; separate from auction silver) ---------- */
-const SHOP_SOURCE='https://www.thegreatmerchant.com/pub/item/item/itemshop.gs';
-let SHOP_FEED=null,SHOP_FAILED=false;
-const SHOP_UI={query:'',kind:'all',rank:false};
-const shopKinds={catalog:'一般商城',event:'限時活動',outlet:'特惠'};
-const shopDate=v=>v?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v)):'';
-const shopAuctionDate=v=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v));
-const shopRatioFmt=new Intl.NumberFormat('zh-HK',{maximumFractionDigits:2});
-function shopAuction(r){
-  if(!r.item||r.compare===false||!(r.gp>0))return null;
-  const m=mkt(r.item);
-  if(!m||m.src!=='拍賣所'||m.sv!=='gl'||!Number.isFinite(+m.p)||!Number.isFinite(+m.ts)||+m.ts<=0)return null;
-  return {price:+m.p,ratio:+m.p/r.gp,date:shopAuctionDate(+m.ts),stale:Date.now()-m.ts>86400000*(MKT_WIN||30)};
-}
-function shopPageUrl(r){
- const cat=r.kind==='event'?'1':r.kind==='outlet'?'2':'';
- return SHOP_SOURCE+'?'+new URLSearchParams({GSserCate:cat,GSserKey:'',page:String(r.page)})+'#content';
-}
-function shopComparison(r){
- const a=shopAuction(r);
- if(a)return `<div class="mallvalue"><b>${shopRatioFmt.format(a.ratio)} 兩／GP</b><span class="small muted">拍賣單價 ${int(a.price)} 兩 · ${esc(a.date)}${a.stale?' · 舊紀錄':''}</span></div>`;
- const reason=!r.item?'未核對到同款道具':r.compare===false?'未確認商城包裝數量':'無可比較嘅拍賣紀錄';
- return `<div class="mallvalue"><span class="small muted">${reason}，不計比例</span></div>`;
-}
-function shopRows(){
- if(!SHOP_FEED)return '';
- const needle=SHOP_UI.query.normalize('NFKC').toLowerCase().trim();
- const matches=SHOP_FEED.rows.filter(r=>(SHOP_UI.kind==='all'||SHOP_UI.kind===r.kind)&& (!needle||[r.name,r.zh,r.item].some(x=>String(x||'').normalize('NFKC').toLowerCase().includes(needle))));
- if(SHOP_UI.rank)matches.sort((a,b)=>(shopAuction(b)?.ratio??-1)-(shopAuction(a)?.ratio??-1)||a.sku-b.sku);
- return `<p class="small muted" role="status">${matches.length} 項商品</p><div class="mallgrid">${matches.map(r=>{
- const label=r.zh||r.name;
- return `<article class="card mallrow"><div class="malltitle">${r.item?`<a href="#${esc(r.item)}">${esc(label)}</a>`:esc(label)}<span class="small muted">${r.zh?esc(r.name):''}</span></div><div class="mallgp"><b>${int(r.gp)} GP</b><span class="small muted">${esc(shopKinds[r.kind])} · <a href="${esc(shopPageUrl(r))}" target="_blank" rel="noopener noreferrer">官網</a></span></div>${shopComparison(r)}</article>`}).join('')||'<p class="muted">搵唔到符合條件嘅商品。</p>'}</div>`;
-}
-function vOfficialMall(){
- if(!SHOP_FEED)return `<h1>國際服官方商城</h1><p class="muted">${SHOP_FAILED?'商城資料暫時未能載入。':'正在載入商城資料…'}</p><p><a href="${SHOP_SOURCE}">直接查看官方商城</a></p>`;
- const dated=MKT_T?shopDate(MKT_T):'未載入';
- const stale=MKT_T&&Date.now()-MKT_T>86400000*(MKT_WIN||30);
- return `${crumb([['官方商城']])}<h1>國際服官方商城</h1><p class="lead">官網 GP 標價同國際服拍賣銀兩對照。每 GP 參考價＝同款拍賣單價 ÷ 官網 GP 標價，不扣交易費；不是成交價。</p>
-  <p class="small muted">官方商城查核：${esc(shopDate(SHOP_FEED.checked))}（韓國時間） · <a href="${SHOP_SOURCE}">The Great Merchant</a>｜拍賣資料最後更新：${esc(dated)}。拍賣單價沿用百科紀錄時點前 ${int(MKT_WIN||30)} 日最低掛牌價。</p>${stale?'<p class="warnbox">拍賣資料已逾比較期，以下比例只供歷史參考，不代表今日行情。</p>':''}
-  ${!SHOP_FEED.rows.some(r=>r.kind!=='catalog')?'<p class="small muted">查核時，官網限時活動及特惠分類未列出商品；不將一般標價當作折扣。</p>':''}
-  <section class="card mallfilters"><label class="f">搜尋商城道具<input id="mall-query" type="search" value="${esc(SHOP_UI.query)}" placeholder="中文或官方英文名稱"></label>
-  <label class="f">商品分類<select id="mall-kind"><option value="all">全部</option>${Object.entries(shopKinds).map(([k,n])=>`<option value="${k}" ${SHOP_UI.kind===k?'selected':''}>${n}</option>`).join('')}</select></label>
-  <label><input id="mall-rank" type="checkbox" ${SHOP_UI.rank?'checked':''}> 按兩／GP 由高至低排序</label></section>
-  <div id="mall-results">${shopRows()}</div>`;
-}
-function shopOnFilter(e){
- const t=e.target;
- if(t.id==='mall-query')SHOP_UI.query=t.value;
- else if(t.id==='mall-kind')SHOP_UI.kind=Object.hasOwn(shopKinds,t.value)?t.value:'all';
- else if(t.id==='mall-rank')SHOP_UI.rank=t.checked;
- else return;
- const out=$('#mall-results');if(out)out.innerHTML=shopRows();
-}
-function shopItemPrice(id){
- const offers=(SHOP_FEED?.rows||[]).filter(r=>r.item===id);
- if(!offers.length)return '';
- return section('國際服官方商城（GP）',offers.map(r=>`<p><b>${int(r.gp)} GP</b> · ${esc(shopKinds[r.kind])} · <a href="${esc(shopPageUrl(r))}" target="_blank" rel="noopener noreferrer">官網</a></p>${shopComparison(r)}`).join('')+
- `<p class="small muted">商城查核：${esc(shopDate(SHOP_FEED.checked))}（韓國時間）。<a href="#official-mall">查看商城及比率算法 ›</a></p>`);
-}
-function loadOfficialMall(){
- fetch('official-mall.json?v=20261220').then(r=>{if(!r.ok)throw Error('not available');return r.json()}).then(d=>{
-   if(d.source!==SHOP_SOURCE||d.currency!=='GP'||d.region!=='global'||!Array.isArray(d.rows)||!Number.isFinite(Date.parse(d.checked)))throw Error('invalid catalog');
-   SHOP_FEED={...d,rows:d.rows.filter(r=>Number.isSafeInteger(r.sku)&&r.sku>0&&typeof r.name==='string'&&Number.isSafeInteger(r.gp)&&r.gp>0&&Object.hasOwn(shopKinds,r.kind)&&Number.isSafeInteger(r.page)&&r.page>0&&(!r.item||/^gi\d+$/.test(r.item)))};
- }).catch(()=>{SHOP_FAILED=true}).finally(()=>{if(/^#(?:official-mall|gi\d+)$/.test(location.hash))schedule()});
-}
-
 /* ---------- 材料成本 ---------- */
 let MPR=LS.get('gs-mprice',{});let MKT={};
 function loadMkt(){fetch('prices.json?v='+Date.now().toString(36).slice(0,-4)).then(r=>r.ok?r.json():null).then(x=>{if(!x||!x.m)return;const S=v=>v==='N'?'NPC':'拍賣所';
   const T=d=>d>1e11?d:new Date(Math.floor(d/1e4),Math.floor(d/100)%100-1,d%100,12).getTime();const M={};MKT_WIN=x.win||30;
   for(const [k,v] of Object.entries(x.m)){const H=((x.h||{})[k]||[]).map(a=>[T(a[0]),a[1],a[2]?S(a[2]):'拍賣所']);M[k]={p:v[0],src:S(v[1]),sv:'gl',ts:v[2]?T(v[2]):x.t,h:H.length?H:(v[1]==='N'?[]:[[v[2]?T(v[2]):x.t,v[0],S(v[1])]])};}
-  MKT=M;MKT_T=x.t;if(ui.mid||/^#gi/.test(location.hash)||location.hash==='#official-mall')schedule();}).catch(()=>{});}
+  MKT=M;MKT_T=x.t;if(ui.mid||/^#gi/.test(location.hash))schedule();}).catch(()=>{});}
 let MKT_WIN=30,MKT_T=0;
 loadMkt();
-loadOfficialMall();
 const mkt=id=>{const m=MKT[id];return m&&N(m.p)>0?m:null;};
 const basePrice=id=>{const e=get(id);const m=e&&String(e.desc||'').match(/價格\s*([\d,]+)/);return m?N(m[1].replace(/,/g,'')):0;};
 const unitPrice=id=>MPR[id]!==''&&MPR[id]!=null?N(MPR[id]):mkt(id)?N(mkt(id).p):basePrice(id);
@@ -1827,7 +1755,6 @@ function vFarm(){const R=farmRows();const regs=[...new Set(R.map(r=>r.reg))].sor
 /* ---------- render & routing ---------- */
 function route(h){
   if(h==='home')return['home',vHome()];
-  if(h==='official-mall')return[h,vOfficialMall()];
   if(TYPES[h])return[h,vList(h)];
   const V={bond:vBond,battle:()=>vBattle()+miscSection('brw'),relic:()=>vRelic()+miscSection('ggh'),gskill:()=>vGskill()+miscSection('grs'),ench:()=>vEnch()+miscSection('enb'),pro:()=>vPro()+(['herb','ore'].includes(ui.pk)?miscSection('g_'+ui.pk):'')+(ui.pk==='smith'||!ui.pk?'':'')+`<p class="small"><a href="#x-pdec">專業技能分解（詞綴裝備拆精髓）›</a></p>`,fresh:vFresh,jobs:vJobs,craft:vCraft,mats:vMats,stars:vStars,upg:vUpg,statue:vStatue,cinta:vCinta,rand:vRand,trade:vTrade,black:vBlack,titles:vTitles,tmap:vTmap,attend:vAttend,spirits:vSpirits,mounts:vMounts,soul:vSoul,ach:vAch,towns:vTowns,bonus:vBonus,nation:vNation,damage:vDamage,exp:vExp,farm:vFarm,gear:vGear,sets:vSets,abyss:vAbyss,cskill:vCskill,team:vTeam,form:vForm,fav:vFav,edit:vAdmin};
   if(V[h])return[h,V[h]()];
@@ -1852,8 +1779,6 @@ window.addEventListener('hashchange',()=>{if(!editing())draft=null;setMenu(false
 
 /* ---------- events ---------- */
 $('#menu').addEventListener('click',()=>setMenu(!$('#side').classList.contains('open')));
-app.addEventListener('input',shopOnFilter);
-app.addEventListener('change',shopOnFilter);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')setMenu(false);if(e.key==='/'&&!/input|textarea|select/i.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus();}});
 document.addEventListener('click',e=>{const s=$('#side');if(s.classList.contains('open')&&!s.contains(e.target)&&e.target.id!=='menu')setMenu(false);});
 const onQ=()=>{const h=location.hash.replace(/^#/,'')||'home';TK.forEach(t=>shown[t]=0);if(h==='home'||TYPES[h])render();else location.hash='#home';};
